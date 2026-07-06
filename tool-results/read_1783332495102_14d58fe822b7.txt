@@ -1,0 +1,683 @@
+     1→/**
+     2→ * Multi-user seed data generator.
+     3→ *
+     4→ * Generates 12 realistic freelancer accounts, each with their own
+     5→ * full business data set (clients, projects, tasks, etc.), plus
+     6→ * conversations between users.
+     7→ *
+     8→ * All records include `ownerId` so data is isolated per user.
+     9→ * The generator is deterministic (seeded random) so re-seeding
+    10→ * produces the same data.
+    11→ *
+    12→ * SRP: This module ONLY generates data. It doesn't persist it —
+    13→ * that's the caller's job (seed.ts calls createMany on each repo).
+    14→ */
+    15→
+    16→import type {
+    17→  User, Client, Project, Task, TimeEntry, Invoice, Expense, Lead,
+    18→  Meeting, CalendarEvent, Note, KbArticle, Goal, NotificationItem,
+    19→  FileItem, Payment, Contract, Conversation, DirectMessage,
+    20→} from '@/lib/types'
+    21→import type { NewEntity } from '@/lib/db/repository'
+    22→
+    23→// ---------- Seeded random (deterministic) ----------
+    24→let _seed = 42
+    25→function rand(): number {
+    26→  _seed = (_seed * 16807) % 2147483647
+    27→  return _seed / 2147483647
+    28→}
+    29→function randInt(min: number, max: number): number {
+    30→  return Math.floor(rand() * (max - min + 1)) + min
+    31→}
+    32→function pick<T>(arr: T[]): T {
+    33→  return arr[Math.floor(rand() * arr.length)]
+    34→}
+    35→function pickN<T>(arr: T[], n: number): T[] {
+    36→  const copy = [...arr]
+    37→  const result: T[] = []
+    38→  for (let i = 0; i < n && copy.length > 0; i++) {
+    39→    result.push(copy.splice(Math.floor(rand() * copy.length), 1)[0])
+    40→  }
+    41→  return result
+    42→}
+    43→function randDate(daysBack: number): string {
+    44→  const d = new Date()
+    45→  d.setDate(d.getDate() - randInt(0, daysBack))
+    46→  return d.toISOString().split('T')[0]
+    47→}
+    48→function randFutureDate(daysAhead: number): string {
+    49→  const d = new Date()
+    50→  d.setDate(d.getDate() + randInt(1, daysAhead))
+    51→  return d.toISOString().split('T')[0]
+    52→}
+    53→
+    54→// ---------- 12 freelancer profiles ----------
+    55→const PROFILES = [
+    56→  { fullName: 'Alex Chen', username: 'alexchen', email: 'alex@chen.dev', profession: 'Full Stack Developer', bio: 'Building web apps with React, Node, and everything in between.', avatar: 'oklch(0.55 0.12 145)' },
+    57→  { fullName: 'Sarah Williams', username: 'sarahw', email: 'sarah@williamsux.com', profession: 'Frontend Developer', bio: 'Pixel-perfect React interfaces with a passion for accessibility.', avatar: 'oklch(0.65 0.13 25)' },
+    58→  { fullName: 'James Okoro', username: 'jokoro', email: 'james@okorobackend.io', profession: 'Backend Developer', bio: 'APIs, databases, and infrastructure that scales.', avatar: 'oklch(0.55 0.1 230)' },
+    59→  { fullName: 'Lisa Park', username: 'lisapark', email: 'lisa@parkmobile.dev', profession: 'Mobile App Developer', bio: 'iOS and Android apps with React Native and Flutter.', avatar: 'oklch(0.6 0.11 70)' },
+    60→  { fullName: 'Mira Shah', username: 'mirashah', email: 'mira@studiomira.co', profession: 'UI/UX Designer', bio: 'Brand & web designer creating calm, productive interfaces.', avatar: 'oklch(0.5 0.08 300)' },
+    61→  { fullName: 'David Kumar', username: 'davidk', email: 'david@kumardesign.studio', profession: 'Product Designer', bio: 'End-to-end product design from research to prototype.', avatar: 'oklch(0.65 0.14 340)' },
+    62→  { fullName: 'Emma Larsson', username: 'emmal', email: 'emma@larsson.graphics', profession: 'Graphic Designer', bio: 'Logos, print, and visual identities that tell stories.', avatar: 'oklch(0.6 0.1 200)' },
+    63→  { fullName: 'Carlos Mendez', username: 'carlosm', email: 'carlos@motionmendez.com', profession: 'Motion Designer', bio: 'Bringing brands to life with animation and motion graphics.', avatar: 'oklch(0.55 0.1 150)' },
+    64→  { fullName: 'Nina Patel', username: 'ninapatel', email: 'nina@patelvideo.co', profession: 'Video Editor', bio: 'Corporate videos, social content, and documentaries.', avatar: 'oklch(0.55 0.15 20)' },
+    65→  { fullName: 'Tom Bradley', username: 'tombrad', email: 'tom@bradleywrites.com', profession: 'Content Writer', bio: 'SEO content, copywriting, and technical documentation.', avatar: 'oklch(0.6 0.08 90)' },
+    66→  { fullName: 'Aisha Rahman', username: 'aishar', email: 'aisha@rahmanseo.io', profession: 'SEO Specialist', bio: 'Technical SEO, content strategy, and analytics.', avatar: 'oklch(0.5 0.1 280)' },
+    67→  { fullName: 'Max Vogel', username: 'maxvogel', email: 'max@vogelmarketing.de', profession: 'Digital Marketing Consultant', bio: 'Growth strategy, paid ads, and marketing automation.', avatar: 'oklch(0.6 0.13 160)' },
+    68→]
+    69→
+    70→const COMPANY_NAMES = ['Studio', 'Labs', 'Co', 'Digital', 'Agency', 'Group', 'Works', 'Collective', 'Partners', 'House']
+    71→const FIRST_NAMES = ['Daniel', 'Aiko', 'Lucas', 'Priya', 'Marcus', 'Sofia', 'Erik', 'Amara', 'Oliver', 'Yuki', 'Helena', 'Raj', 'Ingrid', 'Tom', 'Sara', 'Ben', 'Maya', 'Leo', 'Zoe', 'Jack', 'Emma', 'Noah', 'Lily', 'Sam', 'Grace', 'Henry', 'Ruby', 'Theo']
+    72→const LAST_NAMES = ['Reyes', 'Tanaka', 'Moreau', 'Nair', 'Holloway', 'Castellano', 'Lindqvist', 'Okafor', 'Smith', 'Watanabe', 'Vos', 'Patel', 'Karlsson', 'Becker', 'Lee', 'Garcia', 'Rossi', 'Muller', 'Chen', 'Johnson', 'Kim', 'Brown', 'Singh', 'Cohen']
+    73→const CITIES = ['San Francisco, US', 'New York, US', 'London, UK', 'Paris, FR', 'Tokyo, JP', 'Berlin, DE', 'Sydney, AU', 'Toronto, CA', 'Bangalore, IN', 'Amsterdam, NL', 'Singapore, SG', 'Dubai, AE']
+    74→const TAGS_POOL = ['design', 'web', 'mobile', 'branding', 'consulting', 'retainer', 'saas', 'healthcare', 'education', 'finance', 'restaurant', 'packaging', 'marketing', 'seo', 'video']
+    75→const PROJECT_NAMES = ['Brand System', 'Website Redesign', 'Mobile App', 'Landing Page', 'Dashboard UI', 'Marketing Site', 'Identity Refresh', 'API Integration', 'Content Strategy', 'SEO Audit', 'Video Series', 'Packaging Design', 'Product Launch', 'Analytics Dashboard', 'Onboarding Flow']
+    76→const TASK_TITLES = ['Define design principles', 'Component library audit', 'Stakeholder interview', 'Wireframe review', 'Prototype iteration', 'API documentation', 'Database migration', 'User testing session', 'SEO keyword research', 'Content draft', 'Client presentation', 'Code review', 'Deploy to staging', 'Accessibility audit', 'Performance optimization', 'Social media assets', 'Email template design', 'Analytics setup', 'Bug fix triage', 'Sprint planning']
+    77→const NOTE_TITLES = ['Discovery notes', 'Weekly review', 'Goals', 'Meeting summary', 'Research findings', 'Design decisions', 'Client feedback', 'Architecture notes', 'Content calendar', 'Sprint retrospective', 'Brand guidelines', 'Pricing strategy', 'Process documentation', 'Competitor analysis', 'User personas']
+    78→const KB_TITLES = ['Onboarding a new client', 'Writing proposals that close', 'Hourly vs fixed pricing', 'Managing scope creep', 'Brand discovery process', 'Invoicing & payment terms', 'Time blocking for deep work', 'Quarterly business review', 'Client communication tips', 'Project handoff checklist', 'Setting up a design system', 'Handling difficult clients', 'Pricing your services', 'Creating effective proposals', 'Managing multiple projects']
+    79→const KB_CATEGORIES = ['Workflow', 'Sales', 'Pricing', 'Process', 'Finance', 'Productivity', 'Planning']
+    80→const EXPENSE_VENDORS = ['Figma', 'Adobe', 'Linear', 'Notion', 'Apple', 'Google', 'AWS', 'GitHub', 'Slack', 'Zoom', 'Namecheap', 'Stripe', 'Vercel']
+    81→const FILE_NAMES = ['Brief.pdf', 'Wireframes.fig', 'Brand Guidelines.pdf', 'Mockups.png', 'Contract.pdf', 'Invoice.xlsx', 'Research.docx', 'Presentation.key', 'Logo Files.zip', 'Style Guide.pdf', 'Prototype.fig', 'Assets.zip', 'Meeting Notes.docx', 'Analytics.xlsx', 'Video Draft.mp4']
+    82→const NOTIF_TITLES = ['Invoice overdue', 'New message received', 'Meeting in 30 minutes', 'Payment received', 'Task due today', 'Lead updated', 'Weekly summary ready', 'Project milestone reached', 'Contract signed', 'Expense reminder']
+    83→const GOAL_TITLES = ['Monthly revenue', 'Billable hours', 'Active clients', 'New proposals', 'Take time off', 'Quarterly revenue', 'Yearly growth']
+    84→
+    85→const COLORS = [
+    86→  'oklch(0.55 0.12 145)', 'oklch(0.65 0.13 25)', 'oklch(0.55 0.1 230)',
+    87→  'oklch(0.6 0.11 70)', 'oklch(0.5 0.08 300)', 'oklch(0.65 0.14 340)',
+    88→  'oklch(0.6 0.1 200)', 'oklch(0.55 0.1 150)', 'oklch(0.55 0.15 20)',
+    89→  'oklch(0.6 0.08 90)', 'oklch(0.5 0.1 280)', 'oklch(0.6 0.13 160)',
+    90→]
+    91→
+    92→function makeInitials(name: string): string {
+    93→  return name.split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase()
+    94→}
+    95→
+    96→function randTime(): string {
+    97→  const h = randInt(7, 20)
+    98→  const m = pick([0, 15, 30, 45])
+    99→  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+   100→}
+   101→
+   102→// ---------- User generation ----------
+   103→function generateUsers(): User[] {
+   104→  return PROFILES.map((p, i) => {
+   105→    const now = new Date()
+   106→    now.setMonth(now.getMonth() - randInt(2, 8))
+   107→    const ts = now.toISOString()
+   108→    return {
+   109→      id: `usr_${i + 1}`,
+   110→      username: p.username,
+   111→      fullName: p.fullName,
+   112→      email: p.email,
+   113→      password: 'demo123',
+   114→      avatar: p.avatar,
+   115→      role: p.profession,
+   116→      bio: p.bio,
+   117→      createdAt: ts,
+   118→      updatedAt: ts,
+   119→    } as User
+   120→  })
+   121→}
+   122→
+   123→// ---------- Per-user business data generation ----------
+   124→function generateUserData(owner: User) {
+   125→  const ownerId = owner.id
+   126→  const now = new Date().toISOString()
+   127→
+   128→  // Clients (8-20)
+   129→  const clientCount = randInt(8, 20)
+   130→  const clients: Client[] = []
+   131→  for (let i = 0; i < clientCount; i++) {
+   132→    const name = `${pick(FIRST_NAMES)} ${pick(LAST_NAMES)}`
+   133→    const company = `${pick(FIRST_NAMES)}${pick(COMPANY_NAMES)}`
+   134→    const color = pick(COLORS)
+   135→    const status = pick(['active', 'active', 'active', 'inactive', 'prospect']) as Client['status']
+   136→    const totalBilled = status === 'prospect' ? 0 : randInt(2000, 60000)
+   137→    const ts = randDate(300)
+   138→    clients.push({
+   139→      id: `cli_${ownerId}_${i + 1}`,
+   140→      ownerId,
+   141→      name, company,
+   142→      email: `${name.split(' ')[0].toLowerCase()}@${company.toLowerCase()}.com`,
+   143→      phone: `+1 ${randInt(200, 999)} ${randInt(100, 999)} ${randInt(1000, 9999)}`,
+   144→      avatarColor: color,
+   145→      initials: makeInitials(name),
+   146→      status,
+   147→      totalBilled,
+   148→      outstanding: status === 'active' ? randInt(0, 10000) : 0,
+   149→      projectsCount: 0,
+   150→      location: pick(CITIES),
+   151→      tags: pickN(TAGS_POOL, randInt(1, 3)),
+   152→      createdAt: ts,
+   153→      updatedAt: ts,
+   154→    } as Client)
+   155→  }
+   156→
+   157→  // Projects (5-15)
+   158→  const projectCount = randInt(5, 15)
+   159→  const projects: Project[] = []
+   160→  for (let i = 0; i < projectCount; i++) {
+   161→    const client = clients[randInt(0, clients.length - 1)]
+   162→    const name = `${pick(PROJECT_NAMES)}`
+   163→    const color = pick(COLORS)
+   164→    const status = pick(['planning', 'active', 'active', 'on-hold', 'completed']) as Project['status']
+   165→    const progress = status === 'completed' ? 100 : randInt(10, 90)
+   166→    const tasksTotal = randInt(10, 50)
+   167→    const ts = randDate(200)
+   168→    const dueDate = status === 'completed' ? randDate(30) : randFutureDate(90)
+   169→    projects.push({
+   170→      id: `prj_${ownerId}_${i + 1}`,
+   171→      ownerId,
+   172→      name,
+   173→      clientId: client.id,
+   174→      clientName: client.name,
+   175→      clientInitials: client.initials,
+   176→      clientColor: client.avatarColor,
+   177→      status,
+   178→      progress,
+   179→      budget: randInt(5000, 50000),
+   180→      spent: Math.floor(randInt(1000, 40000) * (progress / 100)),
+   181→      rate: randInt(60, 150),
+   182→      rateType: pick(['hourly', 'fixed']) as Project['rateType'],
+   183→      startDate: ts,
+   184→      dueDate,
+   185→      tasksTotal,
+   186→      tasksDone: Math.floor(tasksTotal * (progress / 100)),
+   187→      color,
+   188→      description: `${name} for ${client.company}.`,
+   189→      createdAt: ts,
+   190→      updatedAt: ts,
+   191→    } as Project)
+   192→  }
+   193→
+   194→  // Tasks (30-80)
+   195→  const taskCount = randInt(30, 80)
+   196→  const tasks: Task[] = []
+   197→  for (let i = 0; i < taskCount; i++) {
+   198→    const project = projects[randInt(0, projects.length - 1)]
+   199→    const status = pick(['backlog', 'todo', 'todo', 'in-progress', 'in-progress', 'review', 'done', 'done']) as Task['status']
+   200→    const ts = randDate(60)
+   201→    tasks.push({
+   202→      id: `tsk_${ownerId}_${i + 1}`,
+   203→      ownerId,
+   204→      title: pick(TASK_TITLES),
+   205→      projectId: project.id,
+   206→      projectName: project.name,
+   207→      projectColor: project.color,
+   208→      status,
+   209→      priority: pick(['low', 'medium', 'medium', 'high', 'urgent']) as Task['priority'],
+   210→      dueDate: randDate(0) < ts ? randFutureDate(30) : randDate(30),
+   211→      estimate: randInt(1, 8),
+   212→      assignee: owner.fullName,
+   213→      tags: pickN(TAGS_POOL, randInt(0, 2)),
+   214→      createdAt: ts,
+   215→      updatedAt: ts,
+   216→    } as Task)
+   217→  }
+   218→
+   219→  // Time entries (20-100)
+   220→  const teCount = randInt(20, 100)
+   221→  const timeEntries: TimeEntry[] = []
+   222→  for (let i = 0; i < teCount; i++) {
+   223→    const project = projects[randInt(0, projects.length - 1)]
+   224→    const startedAt = new Date()
+   225→    startedAt.setDate(startedAt.getDate() - randInt(0, 30))
+   226→    startedAt.setHours(randInt(7, 20), randInt(0, 59))
+   227→    timeEntries.push({
+   228→      id: `te_${ownerId}_${i + 1}`,
+   229→      ownerId,
+   230→      projectName: project.name,
+   231→      projectColor: project.color,
+   232→      clientId: project.clientId,
+   233→      description: pick(TASK_TITLES).toLowerCase(),
+   234→      duration: randInt(1800, 14400),
+   235→      startedAt: startedAt.toISOString(),
+   236→      billable: rand() > 0.15,
+   237→      createdAt: startedAt.toISOString(),
+   238→      updatedAt: startedAt.toISOString(),
+   239→    } as TimeEntry)
+   240→  }
+   241→
+   242→  // Invoices (10-40)
+   243→  const invCount = randInt(10, 40)
+   244→  const invoices: Invoice[] = []
+   245→  for (let i = 0; i < invCount; i++) {
+   246→    const client = clients[randInt(0, clients.length - 1)]
+   247→    const amount = randInt(500, 15000)
+   248→    const status = pick(['draft', 'sent', 'sent', 'paid', 'paid', 'paid', 'overdue', 'cancelled']) as Invoice['status']
+   249→    const issueDate = randDate(120)
+   250→    const dueDate = new Date(new Date(issueDate).getTime() + 14 * 86400000).toISOString().split('T')[0]
+   251→    invoices.push({
+   252→      id: `inv_${ownerId}_${i + 1}`,
+   253→      ownerId,
+   254→      number: `INV-2025-${String(randInt(1, 999)).padStart(4, '0')}`,
+   255→      clientId: client.id,
+   256→      clientName: client.name,
+   257→      clientInitials: client.initials,
+   258→      clientColor: client.avatarColor,
+   259→      amount,
+   260→      status,
+   261→      issueDate,
+   262→      dueDate,
+   263→      paidDate: status === 'paid' ? randDate(60) : undefined,
+   264→      items: [{ description: `${pick(PROJECT_NAMES)} — Milestone`, qty: 1, rate: amount, amount }],
+   265→      createdAt: issueDate,
+   266→      updatedAt: issueDate,
+   267→    } as Invoice)
+   268→  }
+   269→
+   270→  // Expenses (10-50)
+   271→  const expCount = randInt(10, 50)
+   272→  const expenses: Expense[] = []
+   273→  for (let i = 0; i < expCount; i++) {
+   274→    const date = randDate(90)
+   275→    expenses.push({
+   276→      id: `exp_${ownerId}_${i + 1}`,
+   277→      ownerId,
+   278→      description: `${pick(EXPENSE_VENDORS)} subscription`,
+   279→      category: pick(['software', 'hardware', 'travel', 'office', 'marketing', 'professional', 'other']) as Expense['category'],
+   280→      amount: randInt(10, 500),
+   281→      date,
+   282→      vendor: pick(EXPENSE_VENDORS),
+   283→      deductible: rand() > 0.2,
+   284→      reimbursable: rand() > 0.7,
+   285→      createdAt: date,
+   286→      updatedAt: date,
+   287→    } as Expense)
+   288→  }
+   289→
+   290→  // Leads (5-25)
+   291→  const leadCount = randInt(5, 25)
+   292→  const leads: Lead[] = []
+   293→  for (let i = 0; i < leadCount; i++) {
+   294→    const name = `${pick(FIRST_NAMES)} ${pick(LAST_NAMES)}`
+   295→    const stage = pick(['new', 'qualified', 'proposal', 'negotiation', 'won', 'lost']) as Lead['stage']
+   296→    const lastContact = randDate(30)
+   297→    leads.push({
+   298→      id: `lead_${ownerId}_${i + 1}`,
+   299→      ownerId,
+   300→      name,
+   301→      company: `${pick(FIRST_NAMES)}${pick(COMPANY_NAMES)}`,
+   302→      email: `${name.split(' ')[0].toLowerCase()}@example.com`,
+   303→      stage,
+   304→      value: randInt(2000, 30000),
+   305→      source: pick(['Referral', 'LinkedIn', 'Website', 'Dribbble', 'Cold outreach']),
+   306→      probability: stage === 'won' ? 100 : stage === 'lost' ? 0 : randInt(20, 80),
+   307→      lastContact,
+   308→      nextStep: pick(['Qualify needs', 'Send proposal', 'Schedule call', 'Follow up', 'Onboard']),
+   309→      initials: makeInitials(name),
+   310→      color: pick(COLORS),
+   311→      createdAt: lastContact,
+   312→      updatedAt: lastContact,
+   313→    } as Lead)
+   314→  }
+   315→
+   316→  // Meetings (10-30)
+   317→  const mtgCount = randInt(10, 30)
+   318→  const meetings: Meeting[] = []
+   319→  for (let i = 0; i < mtgCount; i++) {
+   320→    const client = clients[randInt(0, clients.length - 1)]
+   321→    const date = rand() > 0.5 ? randFutureDate(30) : randDate(30)
+   322→    meetings.push({
+   323→      id: `mtg_${ownerId}_${i + 1}`,
+   324→      ownerId,
+   325→      title: `${pick(['Weekly sync', 'Discovery', 'Review', 'Demo', 'Check-in'])} — ${client.company}`,
+   326→      clientId: client.id,
+   327→      clientName: client.name,
+   328→      clientColor: client.avatarColor,
+   329→      date,
+   330→      time: randTime(),
+   331→      duration: pick([30, 45, 60, 90]),
+   332→      type: pick(['discovery', 'check-in', 'review', 'demo', 'standup']) as Meeting['type'],
+   333→      location: pick(['video', 'in-person', 'phone']) as Meeting['location'],
+   334→      agenda: pickN(['Review progress', 'Discuss next steps', 'Get feedback', 'Plan sprint', 'Share updates'], randInt(1, 3)),
+   335→      attendees: [client.name, owner.fullName],
+   336→      createdAt: date,
+   337→      updatedAt: date,
+   338→    } as Meeting)
+   339→  }
+   340→
+   341→  // Calendar events (15-50)
+   342→  const evtCount = randInt(15, 50)
+   343→  const calendarEvents: CalendarEvent[] = []
+   344→  for (let i = 0; i < evtCount; i++) {
+   345→    const date = rand() > 0.5 ? randFutureDate(30) : randDate(30)
+   346→    const type = pick(['meeting', 'deadline', 'focus', 'personal', 'reminder']) as CalendarEvent['type']
+   347→    const startTime = randTime()
+   348→    const endH = parseInt(startTime.split(':')[0]) + randInt(0, 2)
+   349→    const endTime = `${String(endH).padStart(2, '0')}:${pick([0, 15, 30, 45]).toString().padStart(2, '0')}`
+   350→    calendarEvents.push({
+   351→      id: `evt_${ownerId}_${i + 1}`,
+   352→      ownerId,
+   353→      title: pick([pick(TASK_TITLES), pick(PROJECT_NAMES), 'Gym', 'Lunch', 'Team standup', 'Focus block']),
+   354→      date,
+   355→      startTime,
+   356→      endTime,
+   357→      type,
+   358→      color: pick(COLORS),
+   359→      createdAt: date,
+   360→      updatedAt: date,
+   361→    } as CalendarEvent)
+   362→  }
+   363→
+   364→  // Notes (20-60)
+   365→  const noteCount = randInt(20, 60)
+   366→  const notes: Note[] = []
+   367→  for (let i = 0; i < noteCount; i++) {
+   368→    const ts = randDate(60)
+   369→    notes.push({
+   370→      id: `note_${ownerId}_${i + 1}`,
+   371→      ownerId,
+   372→      title: pick(NOTE_TITLES),
+   373→      content: `# ${pick(NOTE_TITLES)}\n\nKey points:\n- ${pick(TASK_TITLES)}\n- ${pick(TASK_TITLES)}\n- ${pick(TASK_TITLES)}\n\nNext steps:\n1. Follow up with client\n2. Schedule review\n3. Update documentation`,
+   374→      tags: pickN(TAGS_POOL, randInt(1, 3)),
+   375→      color: pick(COLORS),
+   376→      pinned: rand() > 0.7,
+   377→      createdAt: ts,
+   378→      updatedAt: ts,
+   379→    } as Note)
+   380→  }
+   381→
+   382→  // KB articles (10-40)
+   383→  const kbCount = randInt(10, 40)
+   384→  const kbArticles: KbArticle[] = []
+   385→  for (let i = 0; i < kbCount; i++) {
+   386→    const ts = randDate(90)
+   387→    kbArticles.push({
+   388→      id: `kb_${ownerId}_${i + 1}`,
+   389→      ownerId,
+   390→      title: pick(KB_TITLES),
+   391→      category: pick(KB_CATEGORIES),
+   392→      excerpt: 'A proven framework for getting this right every time.',
+   393→      content: 'This is the foundational document. The goal is to give you a repeatable, opinionated framework.',
+   394→      icon: 'FileText',
+   395→      readTime: randInt(3, 10),
+   396→      createdAt: ts,
+   397→      updatedAt: ts,
+   398→    } as KbArticle)
+   399→  }
+   400→
+   401→  // Goals (5-15)
+   402→  const goalCount = randInt(5, 15)
+   403→  const goals: Goal[] = []
+   404→  for (let i = 0; i < goalCount; i++) {
+   405→    const type = pick(['revenue', 'hours', 'clients', 'projects', 'personal']) as Goal['type']
+   406→    const target = type === 'revenue' ? randInt(10000, 50000) : type === 'hours' ? randInt(80, 200) : randInt(3, 20)
+   407→    const ts = randDate(60)
+   408→    goals.push({
+   409→      id: `goal_${ownerId}_${i + 1}`,
+   410→      ownerId,
+   411→      title: pick(GOAL_TITLES),
+   412→      type,
+   413→      target,
+   414→      current: Math.floor(target * (rand() * 0.8)),
+   415→      unit: type === 'revenue' ? '$' : type === 'hours' ? 'h' : type === 'personal' ? 'd' : '',
+   416→      period: pick(['monthly', 'quarterly', 'yearly']) as Goal['period'],
+   417→      deadline: randFutureDate(90),
+   418→      color: pick(COLORS),
+   419→      createdAt: ts,
+   420→      updatedAt: ts,
+   421→    } as Goal)
+   422→  }
+   423→
+   424→  // Notifications (20-80)
+   425→  const notifCount = randInt(20, 80)
+   426→  const notifications: NotificationItem[] = []
+   427→  for (let i = 0; i < notifCount; i++) {
+   428→    notifications.push({
+   429→      id: `ntf_${ownerId}_${i + 1}`,
+   430→      ownerId,
+   431→      type: pick(['invoice', 'message', 'task', 'meeting', 'payment', 'system', 'lead']) as NotificationItem['type'],
+   432→      title: pick(NOTIF_TITLES),
+   433→      description: `${pick(clients).company} — ${pick(TASK_TITLES)}`,
+   434→      time: `${randInt(1, 59)}m`,
+   435→      read: rand() > 0.3,
+   436→      action: pick(['Send reminder', 'View', 'Follow up', 'Mark as paid']),
+   437→      createdAt: now,
+   438→      updatedAt: now,
+   439→    } as NotificationItem)
+   440→  }
+   441→
+   442→  // Files (15-50)
+   443→  const fileCount = randInt(15, 50)
+   444→  const files: FileItem[] = []
+   445→  for (let i = 0; i < fileCount; i++) {
+   446→    const ts = randDate(60)
+   447→    files.push({
+   448→      id: `file_${ownerId}_${i + 1}`,
+   449→      ownerId,
+   450→      name: `${pick(PROJECT_NAMES)} — ${pick(FILE_NAMES)}`,
+   451→      type: pick(['image', 'document', 'pdf', 'spreadsheet', 'design', 'archive', 'video', 'audio']) as FileItem['type'],
+   452→      size: `${randInt(1, 500)}.${randInt(1, 9)} MB`,
+   453→      modified: ts,
+   454→      starred: rand() > 0.7,
+   455→      createdAt: ts,
+   456→      updatedAt: ts,
+   457→    } as FileItem)
+   458→  }
+   459→
+   460→  // Payments (5-25)
+   461→  const payCount = randInt(5, 25)
+   462→  const payments: Payment[] = []
+   463→  for (let i = 0; i < payCount; i++) {
+   464→    const client = clients[randInt(0, clients.length - 1)]
+   465→    const date = randDate(90)
+   466→    payments.push({
+   467→      id: `pay_${ownerId}_${i + 1}`,
+   468→      ownerId,
+   469→      invoiceNumber: `INV-2025-${String(randInt(1, 999)).padStart(4, '0')}`,
+   470→      clientName: client.name,
+   471→      clientColor: client.avatarColor,
+   472→      amount: randInt(500, 15000),
+   473→      method: pick(['bank', 'card', 'paypal', 'stripe', 'wise']) as Payment['method'],
+   474→      date,
+   475→      status: pick(['completed', 'completed', 'completed', 'pending', 'failed']) as Payment['status'],
+   476→      fee: randInt(0, 200),
+   477→      createdAt: date,
+   478→      updatedAt: date,
+   479→    } as Payment)
+   480→  }
+   481→
+   482→  // Contracts (5-20)
+   483→  const ctCount = randInt(5, 20)
+   484→  const contracts: Contract[] = []
+   485→  for (let i = 0; i < ctCount; i++) {
+   486→    const client = clients[randInt(0, clients.length - 1)]
+   487→    const startDate = randDate(180)
+   488→    const endDate = new Date(new Date(startDate).getTime() + randInt(30, 365) * 86400000).toISOString().split('T')[0]
+   489→    contracts.push({
+   490→      id: `ct_${ownerId}_${i + 1}`,
+   491→      ownerId,
+   492→      title: `${client.company} — ${pick(['Retainer', 'Project', 'NDA', 'MSA'])}`,
+   493→      clientId: client.id,
+   494→      clientName: client.name,
+   495→      clientColor: client.avatarColor,
+   496→      type: pick(['retainer', 'fixed', 'hourly', 'nda', 'msa']) as Contract['type'],
+   497→      status: pick(['draft', 'sent', 'signed', 'active', 'active', 'expired']) as Contract['status'],
+   498→      value: randInt(5000, 50000),
+   499→      startDate,
+   500→      endDate,
+   501→      signedDate: rand() > 0.3 ? randDate(170) : undefined,
+   502→      createdAt: startDate,
+   503→      updatedAt: startDate,
+   504→    } as Contract)
+   505→  }
+   506→
+   507→  return { clients, projects, tasks, timeEntries, invoices, expenses, leads, meetings, calendarEvents, notes, kbArticles, goals, notifications, files, payments, contracts }
+   508→}
+   509→
+   510→// ---------- Conversation + message generation ----------
+   511→const MSG_TEMPLATES = [
+   512→  'Hey! How\'s the project going?',
+   513→  'Just sent over the latest designs, let me know what you think!',
+   514→  'Can we schedule a call for this week?',
+   515→  'Thanks for the quick turnaround on that.',
+   516→  'I just uploaded the new files to the shared folder.',
+   517→  'Did you get a chance to review the proposal?',
+   518→  'The client loved the latest mockups!',
+   519→  'Let\'s catch up next week to discuss the next phase.',
+   520→  'I\'m available for a new project starting next month.',
+   521→  'Just invoiced for the milestone — should arrive in your inbox.',
+   522→  'Great work on the presentation today!',
+   523→  'Can you send me the brand guidelines when you get a chance?',
+   524→  'I was referred to you by a colleague — are you taking on new clients?',
+   525→  'What\'s your availability like for a quick discovery call?',
+   526→  'The payment just went through, thank you!',
+   527→  'I had a few questions about the contract terms.',
+   528→  'Looking forward to seeing the wireframes!',
+   529→  'Let me know if you need any revisions.',
+   530→  'Just wrapped up the code review — looks solid!',
+   531→  'The analytics dashboard is live. Check it out!',
+   532→]
+   533→
+   534→function generateConversationsAndMessages(users: User[]): { conversations: Conversation[]; directMessages: DirectMessage[] } {
+   535→  const conversations: Conversation[] = []
+   536→  const directMessages: DirectMessage[] = []
+   537→
+   538→  // Each user gets 3-8 conversations with other users
+   539→  for (const user of users) {
+   540→    const otherUsers = users.filter((u) => u.id !== user.id)
+   541→    const convCount = randInt(3, 8)
+   542→    const partners = pickN(otherUsers, convCount)
+   543→
+   544→    for (const partner of partners) {
+   545→      // Check if conversation already exists (by sorted participant pair)
+   546→      const convId = `conv_${[user.id, partner.id].sort().join('_')}`
+   547→      if (conversations.some((c) => c.id === convId)) continue
+   548→
+   549→      const msgCount = randInt(3, 15)
+   550→      const msgs: DirectMessage[] = []
+   551→      let lastMsg = ''
+   552→      let lastTime = new Date()
+   553→
+   554→      for (let j = 0; j < msgCount; j++) {
+   555→        const sender = j % 2 === 0 ? user : partner
+   556→        const text = pick(MSG_TEMPLATES)
+   557→        const time = new Date(lastTime.getTime() - randInt(60, 1440) * 60000)
+   558→        lastTime = time
+   559→        lastMsg = text
+   560→        msgs.push({
+   561→          id: `dm_${convId}_${j + 1}`,
+   562→          ownerId: user.id, // conversation is owned by this user (the one whose view it appears in)
+   563→          conversationId: convId,
+   564→          senderId: sender.id,
+   565→          senderName: sender.fullName,
+   566→          text,
+   567→          read: j < msgCount - 2, // last 2 messages are unread
+   568→          createdAt: time.toISOString(),
+   569→          updatedAt: time.toISOString(),
+   570→        } as DirectMessage)
+   571→      }
+   572→
+   573→      directMessages.push(...msgs)
+   574→      conversations.push({
+   575→        id: convId,
+   576→        ownerId: user.id,
+   577→        participantIds: [user.id, partner.id],
+   578→        participantNames: [user.fullName, partner.fullName],
+   579→        participantAvatars: [user.avatar, partner.avatar],
+   580→        lastMessage: lastMsg,
+   581→        lastMessageTime: lastTime.toISOString(),
+   582→        unreadCount: msgs.filter((m) => !m.read && m.senderId !== user.id).length,
+   583→        createdAt: msgs[0]?.createdAt || new Date().toISOString(),
+   584→        updatedAt: lastTime.toISOString(),
+   585→      } as Conversation)
+   586→    }
+   587→  }
+   588→
+   589→  return { conversations, directMessages }
+   590→}
+   591→
+   592→// ---------- Main export ----------
+   593→export interface GeneratedData {
+   594→  users: User[]
+   595→  clients: NewEntity<Client>[]
+   596→  projects: NewEntity<Project>[]
+   597→  tasks: NewEntity<Task>[]
+   598→  timeEntries: NewEntity<TimeEntry>[]
+   599→  invoices: NewEntity<Invoice>[]
+   600→  expenses: NewEntity<Expense>[]
+   601→  leads: NewEntity<Lead>[]
+   602→  meetings: NewEntity<Meeting>[]
+   603→  calendarEvents: NewEntity<CalendarEvent>[]
+   604→  notes: NewEntity<Note>[]
+   605→  kbArticles: NewEntity<KbArticle>[]
+   606→  goals: NewEntity<Goal>[]
+   607→  notifications: NewEntity<NotificationItem>[]
+   608→  files: NewEntity<FileItem>[]
+   609→  payments: NewEntity<Payment>[]
+   610→  contracts: NewEntity<Contract>[]
+   611→  conversations: NewEntity<Conversation>[]
+   612→  directMessages: NewEntity<DirectMessage>[]
+   613→}
+   614→
+   615→/** Generate all seed data for all 12 users. Deterministic — same every time. */
+   616→export function generateAllSeedData(): GeneratedData {
+   617→  _seed = 42 // reset seed for determinism
+   618→
+   619→  const users = generateUsers()
+   620→
+   621→  const allClients: NewEntity<Client>[] = []
+   622→  const allProjects: NewEntity<Project>[] = []
+   623→  const allTasks: NewEntity<Task>[] = []
+   624→  const allTimeEntries: NewEntity<TimeEntry>[] = []
+   625→  const allInvoices: NewEntity<Invoice>[] = []
+   626→  const allExpenses: NewEntity<Expense>[] = []
+   627→  const allLeads: NewEntity<Lead>[] = []
+   628→  const allMeetings: NewEntity<Meeting>[] = []
+   629→  const allCalendarEvents: NewEntity<CalendarEvent>[] = []
+   630→  const allNotes: NewEntity<Note>[] = []
+   631→  const allKbArticles: NewEntity<KbArticle>[] = []
+   632→  const allGoals: NewEntity<Goal>[] = []
+   633→  const allNotifications: NewEntity<NotificationItem>[] = []
+   634→  const allFiles: NewEntity<FileItem>[] = []
+   635→  const allPayments: NewEntity<Payment>[] = []
+   636→  const allContracts: NewEntity<Contract>[] = []
+   637→
+   638→  for (const user of users) {
+   639→    const data = generateUserData(user)
+   640→    // Strip id/createdAt/updatedAt since createMany will stamp them
+   641→    allClients.push(...data.clients)
+   642→    allProjects.push(...data.projects)
+   643→    allTasks.push(...data.tasks)
+   644→    allTimeEntries.push(...data.timeEntries)
+   645→    allInvoices.push(...data.invoices)
+   646→    allExpenses.push(...data.expenses)
+   647→    allLeads.push(...data.leads)
+   648→    allMeetings.push(...data.meetings)
+   649→    allCalendarEvents.push(...data.calendarEvents)
+   650→    allNotes.push(...data.notes)
+   651→    allKbArticles.push(...data.kbArticles)
+   652→    allGoals.push(...data.goals)
+   653→    allNotifications.push(...data.notifications)
+   654→    allFiles.push(...data.files)
+   655→    allPayments.push(...data.payments)
+   656→    allContracts.push(...data.contracts)
+   657→  }
+   658→
+   659→  const { conversations, directMessages } = generateConversationsAndMessages(users)
+   660→
+   661→  return {
+   662→    users,
+   663→    clients: allClients,
+   664→    projects: allProjects,
+   665→    tasks: allTasks,
+   666→    timeEntries: allTimeEntries,
+   667→    invoices: allInvoices,
+   668→    expenses: allExpenses,
+   669→    leads: allLeads,
+   670→    meetings: allMeetings,
+   671→    calendarEvents: allCalendarEvents,
+   672→    notes: allNotes,
+   673→    kbArticles: allKbArticles,
+   674→    goals: allGoals,
+   675→    notifications: allNotifications,
+   676→    files: allFiles,
+   677→    payments: allPayments,
+   678→    contracts: allContracts,
+   679→    conversations,
+   680→    directMessages,
+   681→  }
+   682→}
+   683→
